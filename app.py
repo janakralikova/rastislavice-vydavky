@@ -1,6 +1,12 @@
 import streamlit as st
 import pandas as pd
 import html
+import json
+from pathlib import Path
+import re
+import unicodedata
+
+import altair as alt
 
 
 # ============================================================
@@ -76,7 +82,7 @@ def clean_invoice_number(value):
 @st.cache_data
 def load_data():
 
-    df = pd.read_excel("Faktury 2026.xlsx")
+    df = pd.read_excel(Path(__file__).with_name("Faktury 2026.xlsx"))
 
     required_columns = [
         "Dátum zverejnenia",
@@ -297,6 +303,19 @@ st.markdown(
         font-weight: 600;
     }}
 
+    .invoice-title {{
+        margin: 0;
+        font-size: 1.12rem;
+        font-weight: 720;
+        color: {GREEN};
+        overflow-wrap: anywhere;
+    }}
+    .invoice-amount {{
+        font-weight: 750;
+        color: {GREEN};
+        white-space: nowrap;
+    }}
+
     .category-badge {{
         display: inline-block;
         background-color: {CREAM_DARK};
@@ -380,690 +399,206 @@ st.markdown(
 )
 
 
-st.markdown(
-    """
-    <div class="main-subtitle">
-        Prehľad faktúr zverejnených obcou Rastislavice
-        v roku 2026.<br>
-        Jednoducho si môžete pozrieť,
-        <b>za čo obec platí a kam smerujú verejné prostriedky.</b>
-    </div>
-    """,
-    unsafe_allow_html=True
+PUBLIC_INVOICES = (
+    "https://www.obecrastislavice.sk/urad/povinne-zverejnovanie/"
+    "zmluvy-faktury/faktury.html"
+)
+DETAIL_LINK = re.compile(
+    r"https://www\.obecrastislavice\.sk/urad/povinne-zverejnovanie/"
+    r"zmluvy-faktury/faktura-[^/?#]+-\d+\.html"
+)
+PAGE_SIZE = 20
+MONTHS = (
+    "Všetky mesiace", "Január", "Február", "Marec", "Apríl", "Máj", "Jún",
+    "Júl", "August", "September", "Október", "November", "December",
 )
 
 
-# ============================================================
-# INFORMÁCIE O ÚDAJOCH
-# ============================================================
+def format_date(value):
+    return f"{value.day}. {value.month}. {value.year}" if pd.notna(value) else "Neuvedený"
 
-with st.expander(
-    "O údajoch v aplikácii",
-    icon=":material/info:"
-):
 
-    st.markdown(
-        """
-        **Zdroj údajov:** faktúry zverejnené obcou Rastislavice.
-
-        Aplikácia slúži na jednoduchšie vyhľadávanie
-        a zobrazenie verejne dostupných údajov.
-
-        **Hodnota zverejnených faktúr nepredstavuje
-        automaticky aktuálne čerpanie rozpočtu obce.**
-
-        **Kategórie boli doplnené pre jednoduchšiu orientáciu občanov.
-        Nejde o oficiálnu ekonomickú klasifikáciu obce.
-        Zaradenie jednotlivých faktúr bolo vytvorené manuálne
-        a napriek snahe o čo najväčšiu presnosť sa môže vyskytnúť chyba.**
-
-        **Poznámka:** Faktúry s číslom začínajúcim
-        na rok 2025 boli zverejnené v roku 2026.
-        """
+def search_key(text):
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", str(text).casefold())
+        if not unicodedata.combining(c)
     )
 
 
-st.markdown(
-    "<br>",
-    unsafe_allow_html=True
-)
-
-
-# ============================================================
-# HLAVNÉ ČÍSLA
-# ============================================================
-
-total_amount = (
-    df["Cena (EUR)"]
-    .sum()
-)
-
-invoice_count = len(df)
-
-supplier_count = (
-    df["Dodávateľ"]
-    .nunique()
-)
-
-
-metric1, metric2, metric3 = (
-    st.columns(3)
-)
-
-
-with metric1:
-
-    st.metric(
-        "Hodnota zverejnených faktúr",
-        format_eur(total_amount)
+def invoice_description(value):
+    # Expand the municipal abbreviation without reclassifying the invoice.
+    return re.sub(
+        r"^vývoz KO\b", "Vývoz komunálneho odpadu", value, flags=re.IGNORECASE
     )
 
 
-with metric2:
-
-    st.metric(
-        "Počet faktúr",
-        format_number(invoice_count)
-    )
-
-
-with metric3:
-
-    st.metric(
-        "Počet dodávateľov",
-        format_number(supplier_count)
-    )
-
-
-st.markdown(
-    "<br>",
-    unsafe_allow_html=True
-)
-
-
-# ============================================================
-# KATEGÓRIE
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">Na čo obec míňa prostriedky?</div>',
-    unsafe_allow_html=True
-)
-
-
-st.markdown(
-    """
-    <div class="section-description">
-        Súhrnná hodnota zverejnených faktúr
-        podľa jednotlivých kategórií.
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
-
-category_summary = (
-    df
-    .groupby("Kategória")["Cena (EUR)"]
-    .sum()
-    .sort_values(
-        ascending=False
-    )
-)
-
-
-st.bar_chart(
-    category_summary,
-    color=GREEN,
-    height=430
-)
-
-
-with st.expander(
-    "Zobraziť všetky kategórie",
-    icon=":material/category:"
-):
-
-    category_table = (
-        category_summary
-        .reset_index()
-    )
-
-    category_table.columns = [
-        "Kategória",
-        "Hodnota faktúr"
-    ]
-
-    category_table[
-        "Hodnota faktúr"
-    ] = (
-        category_table[
-            "Hodnota faktúr"
-        ]
-        .apply(format_eur)
-    )
-
-    st.dataframe(
-        category_table,
-        width="stretch",
-        hide_index=True
-    )
-
-
-st.divider()
-
-
-# ============================================================
-# DODÁVATELIA
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">Komu obec platila?</div>',
-    unsafe_allow_html=True
-)
-
-
-st.markdown(
-    """
-    <div class="section-description">
-        Desať dodávateľov s najvyššou celkovou hodnotou
-        zverejnených faktúr.
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
-
-supplier_summary = (
-    df
-    .groupby("Dodávateľ")["Cena (EUR)"]
-    .sum()
-    .sort_values(
-        ascending=False
-    )
-)
-
-
-top_suppliers = (
-    supplier_summary
-    .head(10)
-)
-
-
-st.bar_chart(
-    top_suppliers,
-    color=GREEN,
-    height=430
-)
-
-
-with st.expander(
-    "Zobraziť TOP 10 dodávateľov",
-    icon=":material/business:"
-):
-
-    supplier_table = (
-        top_suppliers
-        .reset_index()
-    )
-
-    supplier_table.columns = [
-        "Dodávateľ",
-        "Hodnota faktúr"
-    ]
-
-    supplier_table[
-        "Hodnota faktúr"
-    ] = (
-        supplier_table[
-            "Hodnota faktúr"
-        ]
-        .apply(format_eur)
-    )
-
-    st.dataframe(
-        supplier_table,
-        width="stretch",
-        hide_index=True
-    )
-
-
-st.divider()
-
-
-# ============================================================
-# VYHĽADÁVANIE
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">Nájdite konkrétnu faktúru</div>',
-    unsafe_allow_html=True
-)
-
-
-st.markdown(
-    """
-    <div class="section-description">
-        Prehľad môžete filtrovať podľa kategórie,
-        dodávateľa alebo mesiaca.
-        Vyhľadávať môžete aj podľa ľubovoľného slova.
-    </div>
-    """,
-    unsafe_allow_html=True
-)
-
-
-filter_col1, filter_col2, filter_col3 = (
-    st.columns(3)
-)
-
-
-with filter_col1:
-
-    categories = (
-        ["Všetky kategórie"]
-        +
-        sorted(
-            df["Kategória"]
-            .dropna()
-            .unique()
-            .tolist()
-        )
-    )
-
-    selected_category = (
-        st.selectbox(
-            "Kategória",
-            categories
-        )
-    )
-
-
-with filter_col2:
-
-    suppliers = (
-        ["Všetci dodávatelia"]
-        +
-        sorted(
-            df["Dodávateľ"]
-            .dropna()
-            .unique()
-            .tolist()
-        )
-    )
-
-    selected_supplier = (
-        st.selectbox(
-            "Dodávateľ",
-            suppliers
-        )
-    )
-
-
-with filter_col3:
-
-    months = {
-        "Všetky mesiace": None,
-        "Január": 1,
-        "Február": 2,
-        "Marec": 3,
-        "Apríl": 4,
-        "Máj": 5,
-        "Jún": 6,
-        "Júl": 7,
-        "August": 8,
-        "September": 9,
-        "Október": 10,
-        "November": 11,
-        "December": 12
+@st.cache_data
+def load_invoice_sources():
+    try:
+        raw = json.loads(Path(__file__).with_name("invoice_sources.json").read_text(
+            encoding="utf-8"
+        ))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        number: url for number, url in raw.items()
+        if isinstance(url, str) and DETAIL_LINK.fullmatch(url)
     }
 
-    selected_month_name = (
-        st.selectbox(
-            "Mesiac",
-            list(
-                months.keys()
-            )
-        )
-    )
+
+def reset_page():
+    st.session_state.invoice_page = 1
 
 
-search_text = (
-    st.text_input(
-        "Vyhľadávanie",
-        placeholder=(
-            "Napr. Brantner, kosačka, energia, číslo faktúry..."
-        ),
-        icon=":material/search:"
-    )
+def choose_page(step):
+    st.session_state.invoice_page += step
+
+
+latest = df["Dátum zverejnenia"].max()
+if pd.notna(latest):
+    st.markdown(f"**Faktúry zverejnené do {format_date(latest)}**")
+st.markdown("Sumy sú hodnoty zverejnených faktúr, nie potvrdené úhrady.")
+
+query = st.text_input(
+    "Vyhľadať faktúru",
+    placeholder="Napr. Brantner, vývoz odpadu alebo číslo faktúry",
+    icon=":material/search:",
+    on_change=reset_page,
 )
-
-
-# ============================================================
-# FILTROVANIE
-# ============================================================
-
-filtered = df.copy()
-
-
-if selected_category != "Všetky kategórie":
-
-    filtered = filtered[
-        filtered["Kategória"]
-        == selected_category
-    ]
-
-
-if selected_supplier != "Všetci dodávatelia":
-
-    filtered = filtered[
-        filtered["Dodávateľ"]
-        == selected_supplier
-    ]
-
-
-selected_month = (
-    months[
-        selected_month_name
-    ]
-)
-
-
-if selected_month is not None:
-
-    filtered = filtered[
-        filtered["Mesiac"]
-        == selected_month
-    ]
-
-
-if search_text:
-
-    search_lower = (
-        search_text
-        .strip()
-        .lower()
+month_col, category_col, supplier_col = st.columns(3)
+with month_col:
+    month = st.selectbox("Mesiac zverejnenia", MONTHS, on_change=reset_page)
+with category_col:
+    category = st.selectbox(
+        "Kategória", [None, *sorted(df["Kategória"].unique())],
+        format_func=lambda value: value if value is not None else "Všetky kategórie",
+        on_change=reset_page,
+    )
+with supplier_col:
+    supplier = st.selectbox(
+        "Dodávateľ", [None, *sorted(df["Dodávateľ"].unique())],
+        format_func=lambda value: value if value is not None else "Všetci dodávatelia",
+        on_change=reset_page,
     )
 
+filtered = df
+if month != MONTHS[0]:
+    filtered = filtered[filtered["Mesiac"] == MONTHS.index(month)]
+if category is not None:
+    filtered = filtered[filtered["Kategória"] == category]
+if supplier is not None:
+    filtered = filtered[filtered["Dodávateľ"] == supplier]
+terms = search_key(query).split()
+if terms and not filtered.empty:
+    fields = filtered[["Popis plnenia", "Dodávateľ", "Číslo faktúry", "Kategória"]]
+    normalized = fields.agg(" ".join, axis=1).map(search_key)
+    expanded = filtered["Popis plnenia"].map(invoice_description).map(search_key)
+    available_text = normalized + " " + expanded
+    filtered = filtered[available_text.map(lambda text: all(term in text for term in terms))]
 
-    search_mask = (
+count = len(filtered)
+st.caption(f"Mesiac zverejnenia: {month.lower()}. Súhrn, grafy a zoznam používajú rovnaký výber.")
+total_col, count_col, suppliers_col = st.columns(3)
+total_col.metric("Hodnota vybraných faktúr", format_eur(filtered["Cena (EUR)"].sum(min_count=1)) if count else "0,00 €")
+count_col.metric("Počet faktúr", format_number(count))
+suppliers_col.metric("Počet dodávateľov", format_number(filtered["Dodávateľ"].nunique()))
 
-        filtered[
-            "Popis plnenia"
-        ]
-        .astype(str)
-        .str.lower()
-        .str.contains(
-            search_lower,
-            regex=False,
-            na=False
+invoices_tab, charts_tab = st.tabs(["Faktúry", "Grafy"])
+
+with invoices_tab:
+    if filtered.empty:
+        st.info("Pre zvolené podmienky sa nenašla žiadna faktúra. Skúste upraviť filtre.")
+    else:
+        filtered = filtered.sort_values(
+            ["Dátum zverejnenia", "Číslo faktúry"],
+            ascending=False, kind="stable",
+        )
+        links = load_invoice_sources()
+        page_count = (count + PAGE_SIZE - 1) // PAGE_SIZE
+        page = min(max(st.session_state.get("invoice_page", 1), 1), page_count)
+        st.session_state.invoice_page = page
+        start = (page - 1) * PAGE_SIZE
+        stop = min(start + PAGE_SIZE, count)
+        st.caption(
+            f"Zobrazené faktúry {start + 1} až {stop} z {format_number(count)} "
+            f"(strana {page} z {page_count})"
         )
 
-        |
-
-        filtered[
-            "Dodávateľ"
-        ]
-        .astype(str)
-        .str.lower()
-        .str.contains(
-            search_lower,
-            regex=False,
-            na=False
-        )
-
-        |
-
-        filtered[
-            "Číslo faktúry"
-        ]
-        .astype(str)
-        .str.lower()
-        .str.contains(
-            search_lower,
-            regex=False,
-            na=False
-        )
-
-        |
-
-        filtered[
-            "Kategória"
-        ]
-        .astype(str)
-        .str.lower()
-        .str.contains(
-            search_lower,
-            regex=False,
-            na=False
-        )
-    )
-
-
-    filtered = (
-        filtered[
-            search_mask
-        ]
-    )
-
-
-# ============================================================
-# SÚHRN VYHĽADÁVANIA
-# ============================================================
-
-filtered_total = (
-    filtered[
-        "Cena (EUR)"
-    ]
-    .sum()
-)
-
-
-result_col1, result_col2 = (
-    st.columns(2)
-)
-
-
-with result_col1:
-
-    st.metric(
-        "Nájdených faktúr",
-        format_number(
-            len(filtered)
-        )
-    )
-
-
-with result_col2:
-
-    st.metric(
-        "Hodnota vybraných faktúr",
-        format_eur(
-            filtered_total
-        )
-    )
-
-
-st.markdown(
-    "<br>",
-    unsafe_allow_html=True
-)
-
-
-# ============================================================
-# PREHĽAD FAKTÚR
-# ============================================================
-
-st.markdown(
-    '<div class="section-title">Prehľad faktúr</div>',
-    unsafe_allow_html=True
-)
-
-
-if filtered.empty:
-
-    st.info(
-        "Pre zvolené podmienky sa nenašla žiadna faktúra."
-    )
-
-
-else:
-
-    filtered = (
-        filtered
-        .sort_values(
-            "Dátum zverejnenia",
-            ascending=False
-        )
-    )
-
-
-    for _, row in filtered.iterrows():
-
-        if pd.notna(
-            row["Dátum zverejnenia"]
-        ):
-
-            date_text = (
-                row[
-                    "Dátum zverejnenia"
-                ]
-                .strftime(
-                    "%d.%m.%Y"
-                )
-            )
-
-        else:
-
-            date_text = "—"
-
-
-        price_text = (
-            format_eur(
-                row[
-                    "Cena (EUR)"
-                ]
-            )
-        )
-
-
-        supplier_text = html.escape(
-            str(
-                row[
-                    "Dodávateľ"
-                ]
-            )
-        )
-
-
-        description_text = html.escape(
-            str(
-                row[
-                    "Popis plnenia"
-                ]
-            )
-        )
-
-
-        category_text = html.escape(
-            str(
-                row[
-                    "Kategória"
-                ]
-            )
-        )
-
-
-        invoice_number = html.escape(
-            str(
-                row[
-                    "Číslo faktúry"
-                ]
-            )
-        )
-
-
-        expander_title = (
-            f"{row['Dodávateľ']} · "
-            f"{price_text}"
-        )
-
-
-        with st.expander(
-            expander_title,
-            icon=":material/receipt_long:"
-        ):
-
-            st.markdown(
-                f"""
-                <div style="
-                    font-size:1.12rem;
-                    font-weight:750;
-                    color:{GREEN};
-                    margin-bottom:0.9rem;
-                ">
-                    {description_text}
-                </div>
-                """,
-                unsafe_allow_html=True
-            )
-
-
-            detail_col1, detail_col2 = (
-                st.columns(2)
-            )
-
-
-            with detail_col1:
-
+        for _, row in filtered.iloc[start:stop].iterrows():
+            number = row["Číslo faktúry"]
+            description = invoice_description(row["Popis plnenia"]) or "Bez popisu"
+            with st.container(border=True):
                 st.markdown(
-                    f"**Cena:** "
-                    f"{price_text}"
+                    f'<h3 class="invoice-title">{html.escape(description)}</h3>',
+                    unsafe_allow_html=True,
                 )
-
                 st.markdown(
-                    f"**Dodávateľ:** "
-                    f"{supplier_text}"
+                    f'{html.escape(row["Dodávateľ"])} · '
+                    f'<span class="invoice-amount">{html.escape(format_eur(row["Cena (EUR)"]))}</span>',
+                    unsafe_allow_html=True,
                 )
-
-                st.markdown(
-                    f"**Kategória:** "
-                    f"{category_text}"
+                st.caption(
+                    f'Zverejnené: {format_date(row["Dátum zverejnenia"])} · '
+                    f'Faktúra č. {number or "neuvedené"} · {row["Kategória"]}'
                 )
+                detail_url = links.get(number)
+                if detail_url:
+                    st.link_button("Overiť na webe obce", detail_url)
+                else:
+                    st.link_button("Vyhľadať v zozname obce", PUBLIC_INVOICES)
 
-
-            with detail_col2:
-
-                st.markdown(
-                    f"**Dátum zverejnenia:** "
-                    f"{date_text}"
-                )
-
-                st.markdown(
-                    f"**Číslo faktúry:** "
-                    f"{invoice_number}"
-                )
-
-
-            st.markdown(
-                f"""
-                <span class="category-badge">
-                    {category_text}
-                </span>
-                """,
-                unsafe_allow_html=True
+        if page_count > 1:
+            prev_col, next_col = st.columns(2)
+            prev_col.button(
+                "Predchádzajúcich 20", disabled=page <= 1,
+                on_click=choose_page, args=(-1,), width="stretch",
+            )
+            next_col.button(
+                "Ďalších 20", disabled=page >= page_count,
+                on_click=choose_page, args=(1,), width="stretch",
             )
 
 
-# ============================================================
-# PÄTIČKA
-# ============================================================
+def show_chart(group, title, *, limit=None):
+    value_label = "Hodnota faktúr"
+    summary = (
+        filtered.groupby(group)["Cena (EUR)"].sum(min_count=1)
+        .dropna().sort_values(ascending=False).rename(value_label).reset_index()
+    )
+    if limit is not None:
+        summary = summary.head(limit)
+    st.subheader(title)
+    if summary.empty:
+        st.info("Pre tento výber nie sú k dispozícii číselné sumy.")
+        return
+    summary["Suma v EUR"] = summary[value_label].map(format_eur)
+    chart = alt.Chart(summary).mark_bar(color=GREEN).encode(
+        x=alt.X(f"{value_label}:Q", title="Hodnota faktúr (€)"),
+        y=alt.Y(f"{group}:N", sort=summary[group].tolist(), title=None),
+        tooltip=[alt.Tooltip(f"{group}:N"), alt.Tooltip("Suma v EUR:N")],
+    ).properties(height=max(90, 22 * len(summary)))
+    st.altair_chart(chart, width="stretch")
+    with st.expander("Zobraziť hodnoty v tabuľke"):
+        st.dataframe(
+            summary[[group, value_label]], hide_index=True, width="stretch",
+            column_config={value_label: st.column_config.NumberColumn(format="%.2f €")},
+        )
 
-st.markdown(
-    """
-    <div class="footer">
-        Prehľad verejne dostupných údajov • Rastislavice 2026
-    </div>
-    """,
-    unsafe_allow_html=True
-)
+
+with charts_tab:
+    if not count:
+        st.info("Po úprave filtrov sa tu zobrazia prehľady k nájdeným faktúram.")
+    else:
+        show_chart("Kategória", "Hodnota faktúr podľa kategórií")
+        show_chart("Dodávateľ", "Dodávatelia s najvyššou hodnotou faktúr", limit=10)
+
+with st.expander("O údajoch v aplikácii", icon=":material/info:"):
+    st.markdown(
+        f"**Zdroj:** [faktúry zverejnené obcou Rastislavice]({PUBLIC_INVOICES}). "
+        "Mesiac v prehľade znamená mesiac zverejnenia, nie mesiac vystavenia ani úhrady. "
+        "Prehľad nepredstavuje aktuálne čerpanie rozpočtu obce. Kategórie sú ručne priradené "
+        "pre jednoduchšiu orientáciu a nezodpovedajú oficiálnej ekonomickej klasifikácii. "
+        "Niektoré faktúry s číslom začínajúcim na rok 2025 boli zverejnené v roku 2026."
+    )
