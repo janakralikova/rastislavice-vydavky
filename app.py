@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import html
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -80,9 +81,9 @@ def clean_invoice_number(value):
 # ============================================================
 
 @st.cache_data
-def load_data():
+def load_data(workbook_bytes):
 
-    df = pd.read_excel(Path(__file__).with_name("Faktury 2026.xlsx"))
+    df = pd.read_excel(BytesIO(workbook_bytes))
 
     required_columns = [
         "Dátum zverejnenia",
@@ -153,7 +154,8 @@ def load_data():
 
 try:
 
-    df = load_data()
+    workbook_bytes = Path(__file__).with_name("Faktury 2026.xlsx").read_bytes()
+    df = load_data(workbook_bytes)
 
 except Exception as error:
 
@@ -460,6 +462,16 @@ latest = df["Dátum zverejnenia"].max()
 if pd.notna(latest):
     st.markdown(f"**Faktúry zverejnené do {format_date(latest)}**")
 st.markdown("Sumy sú hodnoty zverejnených faktúr, nie potvrdené úhrady.")
+st.download_button(
+    "Stiahnuť všetky faktúry (Excel)",
+    data=workbook_bytes,
+    file_name="Faktury 2026.xlsx",
+    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    icon=":material/download:",
+    on_click="ignore",
+)
+st.caption(f"Súbor obsahuje všetkých {format_number(len(df))} faktúr bez ohľadu na filtre.")
+
 
 query = st.text_input(
     "Vyhľadať faktúru",
