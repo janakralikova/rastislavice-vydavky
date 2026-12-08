@@ -458,9 +458,31 @@ def choose_page(step):
     st.session_state.invoice_page += step
 
 
-latest = df["Dátum zverejnenia"].max()
-if pd.notna(latest):
-    st.markdown(f"**Faktúry zverejnené do {format_date(latest)}**")
+with st.expander(
+    "O údajoch v aplikácii",
+    icon=":material/info:"
+):
+
+    st.markdown(
+        """
+        **Zdroj údajov:** faktúry zverejnené obcou Rastislavice.
+
+        Aplikácia slúži na jednoduchšie vyhľadávanie
+        a zobrazenie verejne dostupných údajov.
+
+        **Hodnota zverejnených faktúr nepredstavuje
+        automaticky aktuálne čerpanie rozpočtu obce.**
+
+        **Kategórie boli doplnené pre jednoduchšiu orientáciu občanov.
+        Nejde o oficiálnu ekonomickú klasifikáciu obce.
+        Zaradenie jednotlivých faktúr bolo vytvorené manuálne
+        a napriek snahe o čo najväčšiu presnosť sa môže vyskytnúť chyba.**
+
+        **Poznámka:** Faktúry s číslom začínajúcim
+        na rok 2025 boli zverejnené v roku 2026.
+        """
+    )
+
 st.markdown("Sumy sú hodnoty zverejnených faktúr, nie potvrdené úhrady.")
 st.download_button(
     "Stiahnuť všetky faktúry (Excel)",
@@ -470,7 +492,6 @@ st.download_button(
     icon=":material/download:",
     on_click="ignore",
 )
-st.caption(f"Súbor obsahuje všetkých {format_number(len(df))} faktúr bez ohľadu na filtre.")
 
 
 query = st.text_input(
@@ -605,12 +626,3 @@ with charts_tab:
     else:
         show_chart("Kategória", "Hodnota faktúr podľa kategórií")
         show_chart("Dodávateľ", "Dodávatelia s najvyššou hodnotou faktúr", limit=10)
-
-with st.expander("O údajoch v aplikácii", icon=":material/info:"):
-    st.markdown(
-        f"**Zdroj:** [faktúry zverejnené obcou Rastislavice]({PUBLIC_INVOICES}). "
-        "Mesiac v prehľade znamená mesiac zverejnenia, nie mesiac vystavenia ani úhrady. "
-        "Prehľad nepredstavuje aktuálne čerpanie rozpočtu obce. Kategórie sú ručne priradené "
-        "pre jednoduchšiu orientáciu a nezodpovedajú oficiálnej ekonomickej klasifikácii. "
-        "Niektoré faktúry s číslom začínajúcim na rok 2025 boli zverejnené v roku 2026."
-    )
